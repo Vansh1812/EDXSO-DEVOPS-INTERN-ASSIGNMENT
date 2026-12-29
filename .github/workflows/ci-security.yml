@@ -44,6 +44,10 @@ jobs:
         with:
           node-version: "20"
 
+      - name: Generate lockfile for npm audit (${{ matrix.service }})
+        working-directory: ${{ matrix.service }}
+        run: npm install --package-lock-only --ignore-scripts
+
       - name: Warn on Moderate/Low vulnerabilities (${{ matrix.service }})
         working-directory: ${{ matrix.service }}
         run: |
@@ -75,7 +79,7 @@ jobs:
         run: docker build -t ${{ matrix.image }} ${{ matrix.context }}
 
       - name: Trivy scan - WARN on HIGH CVEs (${{ matrix.service }})
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ${{ matrix.image }}
           format: table
@@ -83,7 +87,7 @@ jobs:
           severity: HIGH
 
       - name: Trivy scan - BLOCK on CRITICAL CVEs (${{ matrix.service }})
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ${{ matrix.image }}
           format: table
