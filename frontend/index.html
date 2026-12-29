@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI Video Generation Studio</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --err: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      padding: 24px;
+    }
+    .container { max-width: 960px; margin: 0 auto; display: grid; gap: 20px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px;
+    }
+    h1, h2 { margin: 0 0 12px; }
+    h1 { font-size: 1.5rem; }
+    h2 { font-size: 1.1rem; color: var(--accent); }
+    .row { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; }
+    input, button {
+      font: inherit;
+      padding: 8px 12px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: #0f172a;
+      color: var(--text);
+    }
+    input { flex: 1; min-width: 180px; }
+    button {
+      background: var(--accent);
+      color: #0f172a;
+      font-weight: 600;
+      border: none;
+      cursor: pointer;
+    }
+    button.secondary { background: #334155; color: var(--text); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .stats { display: flex; gap: 24px; margin: 12px 0; }
+    .stat-val { font-size: 1.5rem; font-weight: 700; }
+    .muted { color: var(--muted); font-size: 0.875rem; }
+    .badge {
+      display: inline-block;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      text-transform: uppercase;
+    }
+    .badge.queued, .badge.processing { background: rgba(245, 158, 11, 0.2); color: var(--warn); }
+    .badge.completed, .badge.COMMIT { background: rgba(34, 197, 94, 0.2); color: var(--ok); }
+    .badge.failed { background: rgba(239, 68, 68, 0.2); color: var(--err); }
+    .badge.RESERVE { background: rgba(56, 189, 248, 0.2); color: var(--accent); }
+    .badge.RELEASE { background: rgba(148, 163, 184, 0.2); color: var(--muted); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+    th, td { text-align: left; padding: 8px; border-bottom: 1px solid var(--border); }
+    .hidden { display: none; }
+    .msg { margin-top: 10px; font-size: 0.9rem; }
+    .msg.err { color: var(--err); }
+    .msg.ok { color: var(--ok); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <h1>AI Video Generation Studio</h1>
+      <div class="muted">Async BullMQ queue + PostgreSQL transactional credit ledger</div>
+    </div>
+
+    <div class="card" id="authCard">
+      <h2>1. Sign In</h2>
+      <div class="row" style="margin-bottom: 10px;">
+        <input id="email" type="email" placeholder="Email" value="userA@example.com" />
+        <input id="password" type="password" placeholder="Password" value="UserAPass123!" />
+        <button id="loginBtn">Login</button>
+      </div>
+      <div class="row">
+        <span class="muted">Quick fill:</span>
+        <button class="secondary" type="button" data-email="userA@example.com" data-pass="UserAPass123!">userA</button>
+        <button class="secondary" type="button" data-email="userB@example.com" data-pass="UserBPass123!">userB</button>
+        <button class="secondary" type="button" data-email="admin@example.com" data-pass="AdminPass123!">admin</button>
+      </div>
+      <div id="authMsg" class="msg"></div>
+    </div>
+
+    <div id="studioSection" class="hidden" style="display: grid; gap: 20px;">
+      <div class="card">
+        <div class="row" style="justify-content: space-between;">
+          <h2>2. Credits &amp; Account (<span id="userEmail"></span>)</h2>
+          <button id="logoutBtn" class="secondary">Logout</button>
+        </div>
+        <div class="stats">
+          <div>
+            <div class="muted">Available Credits</div>
+            <div class="stat-val" id="availCredits">-</div>
+          </div>
+          <div>
+            <div class="muted">Reserved Credits</div>
+            <div class="stat-val" id="resCredits">-</div>
+          </div>
+        </div>
+        <button id="refreshBtn" class="secondary">Refresh Credits &amp; Jobs</button>
+      </div>
+
+      <div class="card">
+        <h2>3. Generate Video (10 Credits)</h2>
+        <div class="row" style="margin-bottom: 10px;">
+          <input id="prompt" type="text" placeholder="Describe your video (include FAIL_TEST to test failure/refund)" />
+        </div>
+        <div class="row">
+          <input id="idemKey" type="text" placeholder="Idempotency-Key" />
+          <button id="newKeyBtn" class="secondary" type="button">New Key</button>
+          <button id="generateBtn" type="button">Generate Video</button>
+        </div>
+        <div id="genMsg" class="msg"></div>
+      </div>
+
+      <div class="card">
+        <h2>4. Jobs</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>Job ID</th>
+              <th>Status</th>
+              <th>Attempts</th>
+              <th>Prompt</th>
+              <th>Result / Error</th>
+            </tr>
+          </thead>
+          <tbody id="jobsBody"></tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <h2>5. Recent Credit Ledger</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>Type</th>
+              <th>Amount</th>
+              <th>Job ID</th>
+              <th>Time</th>
+            </tr>
+          </thead>
+          <tbody id="ledgerBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    let token = localStorage.getItem('studio_token') || '';
+    let pollTimer = null;
+
+    const $ = (id) => document.getElementById(id);
+
+    function newIdempotencyKey() {
+      $('idemKey').value = (crypto.randomUUID ? crypto.randomUUID() : 'key-' + Date.now());
+    }
+
+    function setMsg(el, text, isErr) {
+      el.textContent = text || '';
+      el.className = 'msg ' + (isErr ? 'err' : 'ok');
+    }
+
+    async function apiFetch(path, options = {}) {
+      const headers = Object.assign({ 'Content-Type': 'application/json' }, options.headers || {});
+      if (token) headers['Authorization'] = 'Bearer ' + token;
+      const res = await fetch(path, { ...options, headers });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || 'Request failed (' + res.status + ')');
+      return data;
+    }
+
+    function renderJobs(jobs) {
+      const tbody = $('jobsBody');
+      tbody.textContent = '';
+      for (const job of jobs) {
+        const tr = document.createElement('tr');
+
+        const tdId = document.createElement('td');
+        tdId.textContent = job.job_id.slice(0, 8) + '...';
+        tdId.title = job.job_id;
+
+        const tdStatus = document.createElement('td');
+        const badge = document.createElement('span');
+        badge.className = 'badge ' + job.status;
+        badge.textContent = job.status;
+        tdStatus.appendChild(badge);
+
+        const tdAtt = document.createElement('td');
+        tdAtt.textContent = String(job.attempts);
+
+        const tdPrompt = document.createElement('td');
+        tdPrompt.textContent = job.prompt;
+
+        const tdOut = document.createElement('td');
+        tdOut.textContent = job.result_url || job.error_message || '-';
+
+        tr.append(tdId, tdStatus, tdAtt, tdPrompt, tdOut);
+        tbody.appendChild(tr);
+      }
+    }
+
+    function renderLedger(entries) {
+      const tbody = $('ledgerBody');
+      tbody.textContent = '';
+      for (const entry of entries) {
+        const tr = document.createElement('tr');
+
+        const tdType = document.createElement('td');
+        const badge = document.createElement('span');
+        badge.className = 'badge ' + entry.type;
+        badge.textContent = entry.type;
+        tdType.appendChild(badge);
+
+        const tdAmt = document.createElement('td');
+        tdAmt.textContent = String(entry.amount);
+
+        const tdJob = document.createElement('td');
+        tdJob.textContent = entry.job_id ? entry.job_id.slice(0, 8) + '...' : '-';
+
+        const tdTime = document.createElement('td');
+        tdTime.textContent = new Date(entry.created_at).toLocaleTimeString();
+
+        tr.append(tdType, tdAmt, tdJob, tdTime);
+        tbody.appendChild(tr);
+      }
+    }
+
+    async function refreshData() {
+      if (!token) return;
+      try {
+        const [credits, jobsData] = await Promise.all([
+          apiFetch('/api/credits'),
+          apiFetch('/api/jobs'),
+        ]);
+        $('availCredits').textContent = credits.available_credits;
+        $('resCredits').textContent = credits.reserved_credits;
+        renderLedger(credits.ledger || []);
+        renderJobs(jobsData.jobs || []);
+      } catch (err) {
+        if (err.message.includes('token') || err.message.includes('Authorization')) {
+          logout();
+        }
+      }
+    }
+
+    function showStudio(email) {
+      $('authCard').classList.add('hidden');
+      $('studioSection').classList.remove('hidden');
+      $('studioSection').style.display = 'grid';
+      $('userEmail').textContent = email || '';
+      newIdempotencyKey();
+      refreshData();
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = setInterval(refreshData, 3000);
+    }
+
+    function logout() {
+      token = '';
+      localStorage.removeItem('studio_token');
+      localStorage.removeItem('studio_email');
+      if (pollTimer) clearInterval(pollTimer);
+      $('studioSection').classList.add('hidden');
+      $('studioSection').style.display = 'none';
+      $('authCard').classList.remove('hidden');
+    }
+
+    document.querySelectorAll('[data-email]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        $('email').value = btn.dataset.email;
+        $('password').value = btn.dataset.pass;
+      });
+    });
+
+    $('loginBtn').addEventListener('click', async () => {
+      setMsg($('authMsg'), '');
+      try {
+        const data = await apiFetch('/api/auth/login', {
+          method: 'POST',
+          body: JSON.stringify({ email: $('email').value, password: $('password').value }),
+        });
+        token = data.token;
+        localStorage.setItem('studio_token', token);
+        localStorage.setItem('studio_email', data.user.email);
+        showStudio(data.user.email);
+      } catch (err) {
+        setMsg($('authMsg'), err.message, true);
+      }
+    });
+
+    $('logoutBtn').addEventListener('click', logout);
+    $('refreshBtn').addEventListener('click', refreshData);
+    $('newKeyBtn').addEventListener('click', newIdempotencyKey);
+
+    $('generateBtn').addEventListener('click', async () => {
+      setMsg($('genMsg'), '');
+      try {
+        const data = await apiFetch('/api/generate', {
+          method: 'POST',
+          headers: { 'Idempotency-Key': $('idemKey').value },
+          body: JSON.stringify({ prompt: $('prompt').value }),
+        });
+        setMsg($('genMsg'), 'Queued job ' + data.job_id + ' (status: ' + data.status + ')', false);
+        refreshData();
+      } catch (err) {
+        setMsg($('genMsg'), err.message, true);
+      }
+    });
+
+    if (token) {
+      showStudio(localStorage.getItem('studio_email') || 'Authenticated User');
+    }
+  </script>
+</body>
+</html>
