@@ -197,3 +197,20 @@ docker run --rm --network host \
 ## Incident Postmortem (Task 5)
 
 See [docs/postmortem.md](docs/postmortem.md) for the blameless Friday incident postmortem (`localhost:8000/api` misconfiguration, 4h 5m outage `10:05`–`14:10 IST`, 312 failed generations), detection gap analysis, idempotent SQL credit reconciliation plan (`jobs` + `credit_ledger`), and 6 prioritized corrective actions (`CA-1`–`CA-6`).
+
+## Application Security & IP Protection (Task 6)
+
+- **Attack Surface Map:** [security/attack-surface.md](security/attack-surface.md)
+- **Findings Register:** [security/findings-register.md](security/findings-register.md)
+- **PostgreSQL RLS & Least-Privilege Role:** [db/rls_policies.sql](db/rls_policies.sql)
+- **Controlled Scraping / Rate-Limit Test (Python stdlib):**
+  ```bash
+  python3 security/scrape_test.py
+  ```
+
+## DevSecOps CI/CD & Security Alerts (Task 7)
+
+- **CI Security Workflow:** [.github/workflows/ci-security.yml](.github/workflows/ci-security.yml) (frontend `localhost:8000` check, Gitleaks, `npm audit`, Trivy image scan)
+- **CI Release Gates (Block vs. Warn):** [docs/ci-release-gates.md](docs/ci-release-gates.md)
+- **Security Alerts:** `RepeatedAuthFailures` and `AbnormalAPIRequestVolume` in [infra/prometheus/alert_rules.yml](infra/prometheus/alert_rules.yml)
+- **Incident Response Runbook (6-Step):** [docs/incident-response-runbook.md](docs/incident-response-runbook.md)

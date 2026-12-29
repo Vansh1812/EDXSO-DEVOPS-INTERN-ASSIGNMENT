@@ -1,0 +1,91 @@
+name: DevSecOps Security Gates
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  secret-and-static-checks:
+    name: Secret Scan & Frontend Static Gate
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Block hardcoded localhost:8000 in frontend (Task 5 prevention)
+        run: |
+          if grep -rn "http://localhost:8000" frontend/; then
+            echo "::error::Hardcoded http://localhost:8000 found in frontend/ — blocking release."
+            exit 1
+          fi
+          echo "Frontend static check passed: no http://localhost:8000 references found."
+
+      - name: Run Gitleaks secret scan (BLOCK on secret)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  dependency-scan:
+    name: Dependency Vulnerability Scan (npm audit)
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        service: [api, worker]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Warn on Moderate/Low vulnerabilities (${{ matrix.service }})
+        working-directory: ${{ matrix.service }}
+        run: |
+          if ! npm audit --audit-level=moderate; then
+            echo "::warning::Moderate or Low vulnerabilities detected in ${{ matrix.service }}/package.json."
+          fi
+
+      - name: Block on High/Critical vulnerabilities (${{ matrix.service }})
+        working-directory: ${{ matrix.service }}
+        run: npm audit --audit-level=high
+
+  container-image-scan:
+    name: Container Image Scan (Trivy)
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - service: api
+            image: edxso-studio-api:ci
+            context: ./api
+          - service: worker
+            image: edxso-studio-worker:ci
+            context: ./worker
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build Docker image (${{ matrix.service }})
+        run: docker build -t ${{ matrix.image }} ${{ matrix.context }}
+
+      - name: Trivy scan - WARN on HIGH CVEs (${{ matrix.service }})
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ matrix.image }}
+          format: table
+          exit-code: "0"
+          severity: HIGH
+
+      - name: Trivy scan - BLOCK on CRITICAL CVEs (${{ matrix.service }})
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: ${{ matrix.image }}
+          format: table
+          exit-code: "1"
+          severity: CRITICAL

@@ -43,3 +43,23 @@ groups:
         annotations:
           summary: "BullMQ worker is down"
           description: "worker_up has been 0 for at least 1 minute (Redis worker heartbeat expired or missing)."
+
+  - name: edxso_studio_security_alerts
+    rules:
+      - alert: RepeatedAuthFailures
+        expr: sum(increase(http_requests_total{status_code=~"401|403"}[2m])) > 10
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "Repeated authentication or authorization failures (401/403)"
+          description: "More than 10 HTTP 401/403 responses occurred in the last 2 minutes, indicating possible brute-force, credential stuffing, or IDOR probing."
+
+      - alert: AbnormalAPIRequestVolume
+        expr: sum(rate(http_requests_total[1m])) > 50
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Abnormal API request volume spike"
+          description: "Total API request rate exceeded 50 req/s over 1 minute, indicating possible automated scraping or traffic flood."
