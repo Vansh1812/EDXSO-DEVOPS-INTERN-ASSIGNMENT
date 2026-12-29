@@ -12,6 +12,8 @@ Minimal AI Video Generation Studio with an asynchronous BullMQ job queue, Postgr
 - `infra/prometheus/` — Prometheus scrape config (`prometheus.yml`) and alert rules (`alert_rules.yml`)
 - `infra/grafana/provisioning/` — Provisioned Prometheus datasource and `EDXSO Studio Operational Dashboard`
 - `docs/deployment-runbook.md` — Deployment & rollback runbook
+- `docs/postmortem.md` — Blameless incident postmortem for the Friday `localhost:8000/api` outage & SQL credit refund plan
+- `loadtest/` — k6 load test script (`k6_generate.js`) and before/after performance report (`load-test-report.md`)
 - `docker-compose.yml` — Orchestrates `postgres`, `redis`, `api`, `worker`, `frontend`, `edge`, `prometheus`, and `grafana` across isolated `edge` and `backend` networks
 - `.env.example` — Environment variable placeholders
 
@@ -150,3 +152,48 @@ curl -s http://localhost:3000/api/credits \
 curl -i -s http://localhost:3000/api/jobs/$JOB_ID \
   -H "Authorization: Bearer $TOKEN_B"
 ```
+
+## Load Testing (`k6` — Task 4)
+
+- **Test script:** [loadtest/k6_generate.js](loadtest/k6_generate.js) (50 concurrent virtual users against the Docker Compose stack, running via `grafana/k6`).
+- **Raw summary exports:** [loadtest/results-before.json](loadtest/results-before.json) and [loadtest/results-after.json](loadtest/results-after.json).
+- **Load test report:** [loadtest/load-test-report.md](loadtest/load-test-report.md).
+
+> **Worker Drain Tip:** Before running local load tests, set `SIMULATED_SLEEP_MS=1000` in `.env` and restart the stack (`docker compose up -d`) so the BullMQ worker drains the queue cleanly instead of sleeping 30–90 seconds per job.
+>
+> **Credits Tip:** Seeded synthetic users start with 200 total credits (20 jobs at 10 credits each). For sustained 50-VU runs without `402 Insufficient credits`, top up synthetic user credits in Postgres:
+> ```bash
+> docker compose exec postgres psql -U studio -d video_studio -c "UPDATE users SET available_credits = 100000 WHERE email IN ('userA@example.com','userB@example.com','admin@example.com');"
+> ```
+
+### Commands Used (`grafana/k6`)
+
+**Baseline ("Before"):**
+```bash
+docker run --rm --network host \
+  --user "$(id -u):$(id -g)" \
+  -v "$(pwd)/loadtest:/loadtest" \
+  grafana/k6 run --summary-export=/loadtest/results-before.json /loadtest/k6_generate.js
+```
+
+**After Credit Top-Up / Re-run ("After"):**
+```bash
+docker run --rm --network host \
+  --user "$(id -u):$(id -g)" \
+  -v "$(pwd)/loadtest:/loadtest" \
+  grafana/k6 run --summary-export=/loadtest/results-after.json /loadtest/k6_generate.js
+```
+
+### Measured Summary (`results-before.json` vs `results-after.json`)
+
+| Metric | Before (`results-before.json`) | After (`results-after.json`) |
+| --- | --- | --- |
+| **Throughput (`http_reqs`)** | `241.23 req/s` (`7,354` total) | `242.36 req/s` (`7,379` total) |
+| **p95 Response Time (`http_req_duration`)** | `9.90 ms` | `11.33 ms` (`182.84 ms` for `2xx` responses) |
+| **Job Creation p95 (`generate_job_latency_ms`)** | `9.79 ms` | `11.14 ms` |
+| **Successful `202` Jobs (`generate_success_202`)** | `0` (`320` returned `402` — credits exhausted) | `320` (`10.51 /s`) |
+| **NGINX `429` Rate-Limited (`generate_rate_limit_429`)** | `7,031` (`230.63 /s`, `95.65%` of generate calls) | `7,056` (`231.75 /s`, `95.66%` of generate calls) |
+
+## Incident Postmortem (Task 5)
+
+See [docs/postmortem.md](docs/postmortem.md) for the blameless Friday incident postmortem (`localhost:8000/api` misconfiguration, 4h 5m outage `10:05`–`14:10 IST`, 312 failed generations), detection gap analysis, idempotent SQL credit reconciliation plan (`jobs` + `credit_ledger`), and 6 prioritized corrective actions (`CA-1`–`CA-6`).
