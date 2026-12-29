@@ -6,6 +6,9 @@ const { logger, logContext } = require('./logger');
 const QUEUE_NAME = 'video-generation';
 const JOB_COST_CREDITS = 10;
 const RECONCILE_INTERVAL_MS = 60 * 1000;
+const HEARTBEAT_INTERVAL_MS = 5 * 1000;
+const HEARTBEAT_TTL_SECONDS = 20;
+const HEARTBEAT_KEY = 'worker:heartbeat';
 
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
@@ -280,6 +283,19 @@ worker.on('error', (err) => {
 
 const reconcileTimer = setInterval(reconcileStuckJobs, RECONCILE_INTERVAL_MS);
 
+async function publishHeartbeat() {
+  try {
+    await redisConnection.set(HEARTBEAT_KEY, String(Date.now()), 'EX', HEARTBEAT_TTL_SECONDS);
+  } catch (err) {
+    logContext.run({ request_id: 'heartbeat', job_id: null }, () => {
+      logger.error({ err: err.message }, 'Failed to publish worker heartbeat');
+    });
+  }
+}
+
+publishHeartbeat();
+const heartbeatTimer = setInterval(publishHeartbeat, HEARTBEAT_INTERVAL_MS);
+
 logContext.run({ request_id: 'startup', job_id: null }, () => {
   logger.info('Worker started and listening for video generation jobs');
 });
@@ -289,6 +305,8 @@ async function shutdown(signal) {
     logger.info({ signal }, 'Shutting down worker');
   });
   clearInterval(reconcileTimer);
+  clearInterval(heartbeatTimer);
+  await redisConnection.del(HEARTBEAT_KEY).catch(() => {});
   await worker.close().catch(() => {});
   await redisConnection.quit().catch(() => {});
   await pool.end().catch(() => {});

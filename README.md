@@ -4,11 +4,15 @@ Minimal AI Video Generation Studio with an asynchronous BullMQ job queue, Postgr
 
 ## Architecture & Folder Structure
 
-- `api/` — Express API (`pg`, `bullmq`, `ioredis`, `jsonwebtoken`, `bcryptjs`, `pino`)
-- `worker/` — Standalone BullMQ worker (`pg`, `bullmq`, `ioredis`, `pino`) with exponential backoff retries (max 3 attempts) and 60s stuck-job reconciliation
+- `api/` — Express API (`pg`, `bullmq`, `ioredis`, `jsonwebtoken`, `bcryptjs`, `pino`, `prom-client`)
+- `worker/` — Standalone BullMQ worker (`pg`, `bullmq`, `ioredis`, `pino`) with exponential backoff retries (max 3 attempts), Redis heartbeat, and 60s stuck-job reconciliation
 - `db/init.sql` — PostgreSQL schema (`users`, `jobs`, `credit_ledger`) and synthetic test seed users
-- `frontend/` — Single-page HTML/JS UI served via Nginx, proxying `/api` and `/health` to `api`
-- `docker-compose.yml` — Orchestrates `postgres`, `redis`, `api`, `worker`, and `frontend`
+- `frontend/` — Single-page HTML/JS UI served via Nginx
+- `infra/nginx/default.conf` — Edge NGINX reverse proxy with security headers and `/api/` rate limiting (`limit_req_zone`)
+- `infra/prometheus/` — Prometheus scrape config (`prometheus.yml`) and alert rules (`alert_rules.yml`)
+- `infra/grafana/provisioning/` — Provisioned Prometheus datasource and `EDXSO Studio Operational Dashboard`
+- `docs/deployment-runbook.md` — Deployment & rollback runbook
+- `docker-compose.yml` — Orchestrates `postgres`, `redis`, `api`, `worker`, `frontend`, `edge`, `prometheus`, and `grafana` across isolated `edge` and `backend` networks
 - `.env.example` — Environment variable placeholders
 
 ## Synthetic Seeded Users
@@ -32,9 +36,37 @@ Minimal AI Video Generation Studio with an asynchronous BullMQ job queue, Postgr
    docker compose up --build -d
    ```
 
-3. Verify health and open the UI:
-   - Frontend UI: `http://localhost:8080`
-   - API Health: `curl -s http://localhost:3000/health`
+3. Verify health and open the UI / monitoring tools:
+   - Edge Frontend UI: `http://localhost:8080`
+   - API Health: `curl -s http://localhost:8080/health`
+   - Prometheus: `http://localhost:9090` (Alerts: `http://localhost:9090/alerts`)
+   - Grafana: `http://localhost:3001` (Default placeholder login from `.env.example`: `admin` / `changeme_grafana_password`, configurable via `GRAFANA_ADMIN_USER` and `GRAFANA_ADMIN_PASSWORD` in `.env`)
+
+   For full deployment and rollback procedures, see [docs/deployment-runbook.md](docs/deployment-runbook.md).
+
+## Triggering Alerts for Verification
+
+### Trigger `WorkerDown`
+```bash
+docker compose stop worker
+```
+Wait ~60 seconds, then check `http://localhost:9090/alerts` (and the **Worker Health** panel in Grafana). Restore with:
+```bash
+docker compose start worker
+```
+
+### Trigger `HighJobFailureRate`
+With `SIMULATED_SLEEP_MS=1000` in `.env`, submit 3 `FAIL_TEST` jobs within 2 minutes:
+```bash
+for i in 1 2 3; do
+  curl -s -X POST http://localhost:8080/api/generate \
+    -H "Authorization: Bearer $TOKEN_A" \
+    -H "Idempotency-Key: alert-fail-$i" \
+    -H "Content-Type: application/json" \
+    -d '{"prompt":"FAIL_TEST trigger alert"}'
+done
+```
+Once the 3 jobs exhaust their retries, `jobs_failed_total` increases by 3 and `HighJobFailureRate` fires in Prometheus (`http://localhost:9090/alerts`).
 
 ## Verification Tests (`curl`)
 

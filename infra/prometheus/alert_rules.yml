@@ -1,0 +1,45 @@
+groups:
+  - name: edxso_studio_alerts
+    rules:
+      - alert: IncidentDetector_NoSuccessfulGenerate
+        expr: >
+          (
+            sum(rate(http_requests_total{route="/api/generate",status_code=~"2.."}[2m])) == 0
+            and sum(rate(http_requests_total{method="POST"}[2m])) > 0
+          )
+          or
+          (
+            sum(rate(http_requests_total{status_code=~"5.."}[2m]))
+            / clamp_min(sum(rate(http_requests_total[2m])), 0.001) > 0.1
+          )
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "No successful POST /api/generate or elevated 5xx error rate"
+          description: "Zero successful POST /api/generate requests over 2m while POST traffic is present, or HTTP 5xx error rate exceeded 10%."
+
+      - alert: HighJobFailureRate
+        expr: >
+          (increase(jobs_failed_total[2m]) > 2)
+          or
+          (
+            increase(jobs_failed_total[5m])
+            / clamp_min(increase(jobs_created_total[5m]), 1) > 0.2
+            and increase(jobs_failed_total[5m]) > 0
+          )
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: "High video generation job failure rate"
+          description: "Job failure rate exceeded 20% over 5m or more than 2 jobs failed in the last 2m."
+
+      - alert: WorkerDown
+        expr: worker_up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "BullMQ worker is down"
+          description: "worker_up has been 0 for at least 1 minute (Redis worker heartbeat expired or missing)."

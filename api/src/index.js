@@ -7,6 +7,13 @@ const { logger, logContext, setJobIdInContext } = require('./logger');
 const { pool } = require('./db');
 const { videoQueue, redisConnection } = require('./queue');
 const { authenticate, getJwtSecret } = require('./middleware/auth');
+const {
+  register,
+  httpRequestsTotal,
+  httpRequestDurationSeconds,
+  jobsCreatedTotal,
+  refreshDynamicMetrics,
+} = require('./metrics');
 
 const JOB_COST_CREDITS = 10;
 const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -25,8 +32,21 @@ app.use((req, res, next) => {
   res.setHeader('X-Request-Id', requestId);
 
   logContext.run({ request_id: requestId, job_id: null }, () => {
+    const startNs = process.hrtime.bigint();
     const start = Date.now();
     res.on('finish', () => {
+      const durationSec = Number(process.hrtime.bigint() - startNs) / 1e9;
+      const route = req.route ? req.route.path : req.path;
+      const labels = {
+        method: req.method,
+        route,
+        status_code: String(res.statusCode),
+      };
+      if (route !== '/metrics') {
+        httpRequestsTotal.inc(labels);
+        httpRequestDurationSeconds.observe(labels, durationSec);
+      }
+
       logger.info(
         {
           method: req.method,
@@ -65,6 +85,13 @@ app.get('/health', async (req, res) => {
     status: healthy ? 'ok' : 'degraded',
     ...checks,
   });
+});
+
+// Prometheus metrics endpoint
+app.get('/metrics', async (req, res) => {
+  await refreshDynamicMetrics();
+  res.setHeader('Content-Type', register.contentType);
+  res.end(await register.metrics());
 });
 
 // POST /api/auth/login
@@ -203,6 +230,7 @@ app.post('/api/generate', authenticate, async (req, res) => {
       }
     );
 
+    jobsCreatedTotal.inc();
     logger.info({ user_id: userId }, 'Reserved credits and enqueued video generation job');
     return res.status(202).json({ job_id: job.id, status: job.status });
   } catch (err) {
