@@ -16,13 +16,13 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Block hardcoded localhost:8000 in frontend (Task 5 prevention)
+      - name: Block hardcoded localhost URLs in frontend (Task 5 prevention)
         run: |
-          if grep -rn "http://localhost:8000" frontend/; then
-            echo "::error::Hardcoded http://localhost:8000 found in frontend/ — blocking release."
+          if grep -rnE "https?://(localhost|127\.0\.0\.1)(:[0-9]+)?" frontend/; then
+            echo "::error::Hardcoded localhost/127.0.0.1 URL found in frontend/ — use relative /api paths."
             exit 1
           fi
-          echo "Frontend static check passed: no http://localhost:8000 references found."
+          echo "Frontend static check passed: no hardcoded localhost URLs found."
 
       - name: Run Gitleaks secret scan (BLOCK on secret)
         uses: gitleaks/gitleaks-action@v2
