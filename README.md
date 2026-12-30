@@ -4,6 +4,12 @@ Minimal AI Video Generation Studio with an asynchronous BullMQ job queue, Postgr
 
 ## Architecture & Folder Structure
 
+### System Architecture
+![System Architecture](docs/architecture.svg)
+
+### Security Architecture
+![Security Architecture](docs/security-architecture.svg)
+
 - `api/` — Express API (`pg`, `bullmq`, `ioredis`, `jsonwebtoken`, `bcryptjs`, `pino`, `prom-client`)
 - `worker/` — Standalone BullMQ worker (`pg`, `bullmq`, `ioredis`, `pino`) with exponential backoff retries (max 3 attempts), Redis heartbeat, and 60s stuck-job reconciliation
 - `db/init.sql` — PostgreSQL schema (`users`, `jobs`, `credit_ledger`) and synthetic test seed users
