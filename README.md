@@ -2,6 +2,9 @@
 
 Minimal AI Video Generation Studio with an asynchronous BullMQ job queue, PostgreSQL transactional credit ledger (zero double-charging), structured `pino` JSON logging (`request_id` + `job_id`), and a 60-second stuck-job reconciliation loop.
 
+# Demo Video
+https://drive.google.com/file/d/1JevrZbwuX0_CAv6GK8WLpysrTvxCh5AU/view?usp=sharing
+
 ## Architecture & Folder Structure
 
 ### System Architecture
