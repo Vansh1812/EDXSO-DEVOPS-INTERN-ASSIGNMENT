@@ -220,3 +220,21 @@ See [docs/postmortem.md](docs/postmortem.md) for the blameless Friday incident p
 - **CI Release Gates (Block vs. Warn):** [docs/ci-release-gates.md](docs/ci-release-gates.md)
 - **Security Alerts:** `RepeatedAuthFailures` and `AbnormalAPIRequestVolume` in [infra/prometheus/alert_rules.yml](infra/prometheus/alert_rules.yml)
 - **Incident Response Runbook (6-Step):** [docs/incident-response-runbook.md](docs/incident-response-runbook.md)
+
+- ## Closing Question: Assessing & Mitigating Unauthorized / AI Browser Agent Access
+> *"If an AI browser agent or an unauthorized user interacts with a web application, how would you determine what they can see, what they can access, what they can extract and what controls would reduce that risk?"*
+
+1. **What they can see (Surface & Client Exposure):**
+   Inspect the frontend bundle (`frontend/`), browser DevTools (Network, Application/LocalStorage, Console), and unauthenticated routes. Anything shipped to the browser—static HTML/JS, public API paths, client-side config, and DOM text—must be treated as **public**. True secrets (API keys, DB credentials, signing secrets, internal URLs) must never appear in client code or bundles.
+
+2. **What they can access (Authentication & Authorization):**
+   Test every API endpoint across three states: unauthenticated, authenticated as a standard user (`userA`), and cross-user (`userA` attempting to access `userB`'s job IDs or ledger entries). Map which routes return `401`/`403` versus `200`, and verify enforcement at both the API layer (RBAC/JWT checks) and database layer (PostgreSQL Row-Level Security).
+
+3. **What they can extract (Data Harvesting & Rate):**
+   Run controlled, authorized burst tests against your own demo endpoints (e.g., `security/scrape_test.py`) to observe pagination limits, error verbosity, and response volume. Check whether automated requests trigger edge rate limits (`429 Too Many Requests`) or leak internal stack traces, PII, or proprietary metadata.
+
+4. **Controls that reduce the risk (Defense-in-Depth):**
+   - **Edge layer:** NGINX `limit_req` rate limiting (`429`), strict security headers, and hiding internal services (`/metrics`, Redis, Postgres) from public networks.
+   - **Application layer:** Server-side JWT validation, strict object-level authorization (`403 Forbidden` on cross-user access), `Idempotency-Key` enforcement, minimal error responses, and structured audit logs (`pino` with `X-Request-Id`).
+   - **Data layer:** Least-privilege database roles and PostgreSQL RLS policies on `jobs` and `credit_ledger`.
+   - **CI/CD & Observability:** Automated Gitleaks secret scanning, Trivy dependency/image scans, a build check blocking hardcoded `localhost` URLs in frontend bundles, and Prometheus alerts (`RepeatedAuthFailures`, `AbnormalAPIRequestVolume`) to detect abuse quickly.
